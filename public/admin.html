@@ -7,19 +7,32 @@ header{background:#fff;border-bottom:4px solid #d90a17;padding:10px max(4vw,16px
 main{max-width:1160px;margin:auto;padding:28px max(4vw,16px) 60px}h1{font-size:28px;margin:0 0 18px}h2{font-size:21px;margin:40px 0 12px}
 button,.btn{min-height:42px;padding:0 18px;border:0;border-radius:99px;background:#111;color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}button:disabled{opacity:.5}
 .ghost{background:#fff;color:#111;border:1.5px solid #111}.wa{background:#0b7a3e}:focus-visible{outline:3px solid #ff9a00;outline-offset:2px}
-input{width:100%;min-height:46px;padding:8px 12px;border:1px solid #888;border-radius:8px;font:inherit;margin:4px 0 16px}
+input,select,textarea{display:block;width:100%;min-height:46px;padding:8px 12px;border:1px solid #888;border-radius:8px;background:#fff;color:#111;font:inherit;margin:4px 0 16px}label{font-weight:600}label small{font-weight:400;color:#555}fieldset{border:0;padding:0;margin:0 0 16px}legend{font-weight:600;padding:0}fieldset label{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-right:22px;font-weight:400}fieldset input{width:20px;min-height:20px;margin:0}
 #login{max-width:380px;margin:8vh auto;background:#fff;padding:28px;border-radius:12px}.err{color:#b00712;font-weight:600}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.stats div{background:#fff;padding:16px 18px;border-radius:10px}.stats b{display:block;font-size:34px;line-height:1.2}.stats .main{background:#d90a17;color:#fff}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.bar input{flex:1 1 220px;margin:0}
 .item{background:#fff;border-radius:10px;padding:16px 18px;margin-bottom:10px}.item h3{margin:0;font-size:18px}.item p{margin:4px 0;overflow-wrap:anywhere}.item .goal{white-space:pre-wrap}.item .meta{color:#555;font-size:14px}.item .bar{margin:12px 0 0}.done{opacity:.65}
 .tag{background:#ff9a00;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600;margin-left:8px;white-space:nowrap}.done .tag{background:#ddd}
+nav{display:flex;gap:8px;margin-bottom:26px}nav [aria-current=true]{background:#d90a17;color:#fff;border-color:#d90a17}#ed{background:#fff;padding:20px 22px;border-radius:10px;margin-bottom:28px}#ed h2{margin-top:0}.half{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}details{margin-bottom:16px}summary{cursor:pointer;font-weight:600;padding:8px 0}.danger{background:#fff;color:#b00712;border:1.5px solid #b00712}.tag.live{background:#cdeed9}.tag.draft{background:#ddd}
 .warn{background:#fff3d6;border-left:4px solid #ff9a00;padding:12px 16px;margin:0 0 18px}
-@media(max-width:700px){.stats{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.half{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}}
 </style></head><body>
 <header><a href="/"><img src="/logo.png" alt="Next Level"></a><span id="who"></span><button class="ghost" id="out" hidden>Keluar</button></header>
 <form id="login" hidden><h1>Masuk admin</h1><label>Username<input id="u" autocomplete="username" autocapitalize="none" required></label><label>Password<input id="p" type="password" autocomplete="current-password" required></label><button>Masuk</button><p class="err" id="lerr" role="alert"></p></form>
-<main id="app" hidden><h1>Brief yang masuk</h1><p class="warn" id="vol" hidden>Volume belum dipasang di Deplooy. Data bisa hilang saat situs di-deploy ulang. Pasang di Settings → Volume dengan mount path /data.</p>
+<main id="app" hidden><nav aria-label="Bagian admin"><button class="ghost" id="t1" aria-current="true">Brief</button><button class="ghost" id="t2">Artikel</button></nav><section id="p1"><h1>Brief yang masuk</h1><p class="warn" id="vol" hidden>Volume belum dipasang di Deplooy. Data bisa hilang saat situs di-deploy ulang. Pasang di Settings → Volume dengan mount path /data.</p>
 <div class="stats"><div class="main"><b id="s0"></b>Total brief</div><div><b id="s1"></b>Hari ini</div><div><b id="s2"></b>7 hari terakhir</div><div><b id="s3"></b>Belum dihubungi</div></div>
 <h2>Daftar brief</h2><div class="bar"><input id="q" type="search" placeholder="Cari nama, perusahaan, atau program" aria-label="Cari brief"><button class="ghost" id="csv">Unduh CSV</button></div><div id="list"></div>
-<h2>Artikel otomatis</h2><p>Diperbarui tiga kali sehari, sekitar pukul 07.00, 12.00, dan 18.00 WIB.</p><p id="run"></p><button id="now">Perbarui sekarang</button><div id="arts" style="margin-top:16px"></div></main>
+</section>
+<section id="p2" hidden><h1>Artikel</h1>
+<form id="ed"><h2 id="eh">Tulis artikel</h2>
+<label>Judul<input id="a_title_id" maxlength="200" required></label>
+<label>Deskripsi singkat<textarea id="a_summary_id" rows="3" maxlength="600" required></textarea></label>
+<label>Link artikel<input id="a_url" type="url" placeholder="https://" required></label>
+<div class="half"><label>Kategori<select id="a_category"></select></label><label>Nama sumber <small>(opsional, mis. Kompas)</small><input id="a_source" maxlength="80"></label></div>
+<details id="en"><summary>Versi bahasa Inggris (opsional)</summary><p>Kalau kosong, pengunjung versi Inggris melihat teks Indonesia.</p><label>Judul bahasa Inggris<input id="a_title_en" maxlength="200"></label><label>Deskripsi bahasa Inggris<textarea id="a_summary_en" rows="3" maxlength="600"></textarea></label></details>
+<fieldset><legend>Penayangan</legend><label><input type="radio" name="act" value="publish" checked><span id="pl">Terbitkan sekarang</span></label><label><input type="radio" name="act" value="schedule">Jadwalkan</label><label><input type="radio" name="act" value="draft">Simpan sebagai draf</label></fieldset>
+<label id="sw" hidden>Waktu tayang (WIB)<input id="a_at" type="datetime-local"></label>
+<div class="bar"><button id="sv">Terbitkan</button><button type="button" class="ghost" id="cx" hidden>Batal edit</button></div><p id="em" role="status"></p></form>
+<h2>Semua artikel</h2><p>Halaman utama menampilkan 18 artikel terbaru.</p><div class="bar"><input id="aq" type="search" placeholder="Cari judul atau sumber" aria-label="Cari artikel"></div><div id="arts"></div>
+<h2>Artikel otomatis (AI)</h2><p>Kalau aktif, AI memilih dan langsung menerbitkan maksimal 3 berita sekitar pukul 07.00, 12.00, dan 18.00 WIB.</p><p id="run"></p><div class="bar"><button class="ghost" id="auto"></button><button class="ghost" id="now">Jalankan sekali</button></div></section></main>
 <script src="/admin.js"></script></body></html>

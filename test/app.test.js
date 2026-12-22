@@ -80,7 +80,7 @@ test('news run stores articles once and survives a broken feed', async t => {
   assert.equal(news.dueSlot(at + 5 * 36e5), '2026-12-23 12:00');
   await news.run('again');
   assert.equal(calls, 1);
-  assert.equal((await (await fetch(base + '/api/news')).json()).length, 2);
+  assert.equal((await (await fetch(base + '/api/news')).json()).filter(a => a.auto).length, 2);
 });
 
 test('failed runs retry later, three times at most', async t => {
@@ -89,4 +89,44 @@ test('failed runs retry later, three times at most', async t => {
   for (let i = 0; i < 3; i++) assert.equal((await news.run(slot)).ok, false);
   assert.equal(news.dueSlot(Date.parse('2026-12-23T00:30:00Z')), null);
   assert.ok(soon);
+});
+
+test('admin can draft, schedule, publish, edit and delete articles', async t => {
+  const { post, base, db } = await start(t);
+  const cookie = (await post('/api/admin/login', { username: 'ana', password: 'pw:1' })).headers.get('set-cookie').split(';')[0];
+  const save = async b => { const r = await post('/api/admin/article', { title_id: 'Judul', summary_id: 'Isi', category: 'Skills', ...b }, { cookie }); return [r.status, (await r.json()).error]; };
+  const site = async () => (await (await fetch(base + '/api/news')).json()).map(a => a.url);
+  const before = await site();
+  assert.equal(before.length, 18);
+  assert.equal((await post('/api/admin/article', {})).status, 401);
+  assert.equal((await save({ url: 'javascript:alert(1)', action: 'publish' }))[0], 400);
+  assert.equal((await save({ url: 'https://www.a.id/1', action: 'schedule', publish_at: Date.now() - 1 }))[0], 400);
+  assert.equal((await save({ url: 'https://www.a.id/1', action: 'draft' }))[0], 200);
+  assert.equal((await save({ url: 'https://www.a.id/1', action: 'draft' }))[0], 400); // same link twice
+  assert.equal((await save({ url: 'https://a.id/2', action: 'schedule', publish_at: Date.now() + 6e4 }))[0], 200);
+  assert.deepEqual(await site(), before);
+  db.prepare('UPDATE articles SET publish_at=? WHERE url=?').run(Date.now() - 1, 'https://a.id/2'); // its time comes
+  assert.equal((await site())[0], 'https://a.id/2');
+  const row = () => db.prepare("SELECT * FROM articles WHERE url='https://www.a.id/1'").get();
+  assert.equal(row().source, 'a.id');
+  await save({ id: row().id, url: 'https://www.a.id/1', action: 'publish' });
+  assert.equal((await site())[0], 'https://www.a.id/1');
+  const at = row().publish_at;
+  await save({ id: row().id, url: 'https://www.a.id/1', action: 'publish', title_id: 'Baru' });
+  assert.deepEqual([row().publish_at, row().title_id], [at, 'Baru']);
+  assert.equal((await post('/api/admin/article-delete', { id: row().id }, { cookie })).status, 200);
+  assert.ok(!(await site()).includes('https://www.a.id/1'));
+});
+
+test('a database from the first release is upgraded', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'nl-'));
+  const { DatabaseSync } = await import('node:sqlite');
+  const old = new DatabaseSync(join(dir, 'site.db'));
+  old.exec("CREATE TABLE articles(id INTEGER PRIMARY KEY, category TEXT, title_en TEXT, title_id TEXT, summary_en TEXT, summary_id TEXT, url TEXT UNIQUE, source TEXT, published INTEGER, created INTEGER, original TEXT, hidden INTEGER DEFAULT 0)");
+  old.close();
+  const first = createApp({ DATA_DIR: dir }); first.db.exec('DELETE FROM articles WHERE id>1'); first.db.close();
+  const again = createApp({ DATA_DIR: dir });
+  assert.equal(again.news.list().length, 1); // deleted articles do not come back
+  assert.equal(again.news.autoOn(), false);
+  again.db.close();
 });

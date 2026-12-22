@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { createNews } from './news.js';
+import { CATEGORIES, createNews } from './news.js';
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const FILES = {
@@ -99,7 +99,7 @@ export function createApp(env = process.env, deps = {}) {
       return res.end(req.method === 'HEAD' ? undefined : body);
     }
     if (route === 'GET /health') return send(res, 200, { ok: true });
-    if (route === 'GET /api/news') return send(res, 200, news.list(), { 'Cache-Control': 'public, max-age=300' });
+    if (route === 'GET /api/news') return send(res, 200, news.list(), { 'Cache-Control': 'public, max-age=30' });
 
     if (route === 'POST /api/briefs') {
       const d = await readJson(req);
@@ -131,7 +131,7 @@ export function createApp(env = process.env, deps = {}) {
         return send(res, 200, {
           user, persistent: !!(env.DATA_DIR || env.DEPLOOY_VOLUME_MOUNT_PATH),
           briefs: db.prepare('SELECT * FROM briefs ORDER BY id DESC').all(),
-          news: { enabled: news.enabled, last: news.lastRun(), articles: news.all() },
+          news: { enabled: news.enabled, auto: news.autoOn(), categories: CATEGORIES, last: news.lastRun(), articles: news.all() },
         });
       }
       if (route === 'POST /api/admin/brief') {
@@ -140,9 +140,14 @@ export function createApp(env = process.env, deps = {}) {
         return send(res, changes ? 200 : 404, { ok: !!changes });
       }
       if (route === 'POST /api/admin/article') {
-        const d = await readJson(req), n = news.hide(Number(d.id) || 0, d.hidden);
-        return send(res, n ? 200 : 404, { ok: !!n });
+        const out = news.save(await readJson(req));
+        return send(res, out.error ? 400 : 200, out);
       }
+      if (route === 'POST /api/admin/article-delete') {
+        const n = news.remove(Number((await readJson(req)).id) || 0);
+        return send(res, n ? 200 : 404, n ? { ok: true } : { error: 'Artikel tidak ditemukan.' });
+      }
+      if (route === 'POST /api/admin/news-auto') { news.setAuto((await readJson(req)).on === true); return send(res, 200, { ok: true }); }
       if (route === 'POST /api/admin/news-run') { await readJson(req); return send(res, 200, await news.run('manual')); }
     }
     send(res, 404, { error: 'Not found' });

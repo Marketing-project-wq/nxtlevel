@@ -1,5 +1,8 @@
-// Curates HR and training news three times a day: reads RSS feeds, asks a
-// model on Deplooy AI to pick and summarise, and stores the result.
+// Articles for the news section. Admins write and schedule them by hand. When
+// automatic articles are switched on, a model on Deplooy AI also picks and
+// summarises stories from RSS feeds three times a day.
+import { readFileSync } from 'node:fs';
+
 export const CATEGORIES = ['Indonesia', 'Leadership', 'AI at work', 'Skills'];
 const SLOTS = [7, 12, 18]; // hours, Jakarta time
 const MAX_TRIES = 3, RETRY_MS = 15 * 60e3, PER_RUN = 3;
@@ -57,10 +60,24 @@ Reply with only a JSON array: [{"n": story number, "category": one of ${JSON.str
 export function createNews(db, env, { fetch = globalThis.fetch, log = console.log } = {}) {
   db.exec(`CREATE TABLE IF NOT EXISTS articles(id INTEGER PRIMARY KEY, category TEXT, title_en TEXT, title_id TEXT, summary_en TEXT, summary_id TEXT, url TEXT UNIQUE, source TEXT, published INTEGER, created INTEGER, original TEXT, hidden INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS runs(slot TEXT PRIMARY KEY, tries INTEGER, at INTEGER, ok INTEGER, note TEXT);`);
+  // Columns added after the first release.
+  const cols = new Set(db.prepare('PRAGMA table_info(articles)').all().map(c => c.name));
+  for (const [name, type] of [['publish_at', 'INTEGER'], ['month_only', 'INTEGER DEFAULT 0'], ['auto', 'INTEGER DEFAULT 0']]) {
+    if (!cols.has(name)) db.exec(`ALTER TABLE articles ADD COLUMN ${name} ${type}`);
+  }
+  if (!cols.has('publish_at')) db.exec('UPDATE articles SET publish_at=created, auto=1');
+  const setting = k => db.prepare('SELECT value FROM settings WHERE key=?').get(k)?.value;
+  const setSetting = (k, v) => db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(k, v);
+  if (!setting('seeded')) {
+    const add = db.prepare('INSERT OR IGNORE INTO articles(category,title_en,title_id,summary_en,summary_id,url,source,published,month_only,created,publish_at,original) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
+    for (const a of JSON.parse(readFileSync(new URL('./seed.json', import.meta.url)))) add.run(a.category, a.title_en, a.title_id, a.summary_en, a.summary_id, a.url, a.source, a.published, a.month_only, Date.now(), a.published, a.title_en);
+    setSetting('seeded', '1');
+  }
   const key = env.DEPLOOY_AI_KEY || env.OPENAI_API_KEY;
   const base = (env.OPENAI_BASE_URL || 'https://ai.deplooy.ai/v1').replace(/\/$/, '');
   const model = env.AI_MODEL || 'claude-haiku-5-5';
   const feeds = (env.NEWS_FEEDS ? env.NEWS_FEEDS.split(',') : DEFAULT_FEEDS).map(f => f.trim().split('|'));
+  const autoOn = () => !!key && setting('auto_news') === '1';
   let busy = null;
 
   async function collect() {
@@ -96,8 +113,8 @@ export function createNews(db, env, { fetch = globalThis.fetch, log = console.lo
     });
     if (!r.ok) throw new Error(`AI request failed: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
     const picks = parsePicks((await r.json()).choices?.[0]?.message?.content ?? '', items);
-    const add = db.prepare('INSERT OR IGNORE INTO articles(category,title_en,title_id,summary_en,summary_id,url,source,published,created,original) VALUES(?,?,?,?,?,?,?,?,?,?)');
-    for (const p of picks) add.run(p.category, p.title_en, p.title_id, p.summary_en, p.summary_id, p.url, p.source, p.published, Date.now(), items.find(c => c.url === p.url).title);
+    const add = db.prepare('INSERT OR IGNORE INTO articles(category,title_en,title_id,summary_en,summary_id,url,source,published,created,publish_at,original,auto) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)');
+    for (const p of picks) add.run(p.category, p.title_en, p.title_id, p.summary_en, p.summary_id, p.url, p.source, p.published, Date.now(), Date.now(), items.find(c => c.url === p.url).title);
     return `Added ${picks.length} article(s) from ${items.length} new stories.${warn}`;
   }
 
@@ -123,17 +140,45 @@ export function createNews(db, env, { fetch = globalThis.fetch, log = console.lo
     return slot;
   }
 
+  // Checks the admin form. Returns a problem in Indonesian, or null.
+  function problem(a) {
+    if (!a.title_id || !a.summary_id) return 'Judul dan deskripsi wajib diisi.';
+    if (!URL.canParse(a.url) || !/^https?:$/.test(new URL(a.url).protocol)) return 'Link harus lengkap dan diawali https://.';
+    if (!CATEGORIES.includes(a.category)) return 'Kategori tidak dikenal.';
+    if (!['draft', 'publish', 'schedule'].includes(a.action)) return 'Aksi tidak dikenal.';
+    if (a.action === 'schedule' && !(a.publish_at > Date.now())) return 'Waktu tayang harus di masa depan.';
+    if (db.prepare('SELECT 1 FROM articles WHERE url=? AND id<>?').get(a.url, a.id)) return 'Artikel dengan link ini sudah ada.';
+    return null;
+  }
+
+  function save(d) {
+    const text = (k, max) => String(d[k] ?? '').trim().slice(0, max);
+    const a = { id: Number(d.id) || 0, title_id: text('title_id', 200), summary_id: text('summary_id', 600), title_en: text('title_en', 200), summary_en: text('summary_en', 600), url: text('url', 2000), source: text('source', 80), category: text('category', 40), action: d.action, publish_at: Number(d.publish_at) || 0 };
+    const error = problem(a);
+    if (error) return { error };
+    const old = a.id ? db.prepare('SELECT * FROM articles WHERE id=?').get(a.id) : null;
+    if (a.id && !old) return { error: 'Artikel tidak ditemukan.' };
+    const now = Date.now(), live = old && !old.hidden && old.publish_at <= now;
+    // Editing a live article keeps its date. A draft has no date until it is published.
+    const at = a.action === 'schedule' ? a.publish_at : a.action === 'draft' || !live ? now : old.publish_at;
+    const published = a.action === 'publish' && live ? old.published : null;
+    const row = [a.category, a.title_en, a.title_id, a.summary_en, a.summary_id, a.url, a.source || new URL(a.url).hostname.replace(/^www\./, ''), published, published ? old.month_only : 0, at, a.action === 'draft' ? 1 : 0];
+    if (old) db.prepare('UPDATE articles SET category=?,title_en=?,title_id=?,summary_en=?,summary_id=?,url=?,source=?,published=?,month_only=?,publish_at=?,hidden=? WHERE id=?').run(...row, a.id);
+    else db.prepare('INSERT INTO articles(category,title_en,title_id,summary_en,summary_id,url,source,published,month_only,publish_at,hidden,created,original) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...row, now, a.title_id);
+    return { ok: true };
+  }
+
   return {
-    run, dueSlot,
+    run, dueSlot, save, autoOn,
     enabled: !!key,
+    setAuto: on => setSetting('auto_news', on ? '1' : '0'),
     start() {
-      if (!key) return log('news: AI key is not set, automatic articles are off');
-      const tick = () => { const slot = dueSlot(); if (slot) run(slot); };
+      const tick = () => { if (!autoOn()) return; const slot = dueSlot(); if (slot) run(slot); };
       tick(); setInterval(tick, 60e3).unref();
     },
-    list: () => db.prepare('SELECT id,category,title_en,title_id,summary_en,summary_id,url,source,published FROM articles WHERE hidden=0 ORDER BY created DESC, id DESC LIMIT 18').all(),
-    all: () => db.prepare('SELECT id,category,title_id,url,source,created,hidden FROM articles ORDER BY created DESC, id DESC LIMIT 30').all(),
-    hide: (id, hidden) => db.prepare('UPDATE articles SET hidden=? WHERE id=?').run(hidden ? 1 : 0, id).changes,
+    list: () => db.prepare('SELECT category,title_en,title_id,summary_en,summary_id,url,source,COALESCE(published,publish_at) AS published,month_only,auto FROM articles WHERE hidden=0 AND publish_at<=? ORDER BY publish_at DESC, id DESC LIMIT 18').all(Date.now()),
+    all: () => db.prepare('SELECT id,category,title_en,title_id,summary_en,summary_id,url,source,publish_at,hidden,auto FROM articles ORDER BY hidden DESC, publish_at DESC, id DESC').all(),
+    remove: id => db.prepare('DELETE FROM articles WHERE id=?').run(id).changes,
     lastRun: () => db.prepare('SELECT * FROM runs ORDER BY at DESC LIMIT 1').get() ?? null,
   };
 }
