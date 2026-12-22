@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Admin – Next Level Indonesia</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#f5f5f5;color:#111;font:16px/1.5 system-ui,sans-serif}
+header{background:#fff;border-bottom:4px solid #d90a17;padding:10px max(4vw,16px);display:flex;align-items:center;gap:16px}header img{height:46px}header span{margin-left:auto}
+main{max-width:1160px;margin:auto;padding:28px max(4vw,16px) 60px}h1{font-size:28px;margin:0 0 18px}h2{font-size:21px;margin:40px 0 12px}
+button,.btn{min-height:42px;padding:0 18px;border:0;border-radius:99px;background:#111;color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}button:disabled{opacity:.5}
+.ghost{background:#fff;color:#111;border:1.5px solid #111}.wa{background:#0b7a3e}:focus-visible{outline:3px solid #ff9a00;outline-offset:2px}
+input{width:100%;min-height:46px;padding:8px 12px;border:1px solid #888;border-radius:8px;font:inherit;margin:4px 0 16px}
+#login{max-width:380px;margin:8vh auto;background:#fff;padding:28px;border-radius:12px}.err{color:#b00712;font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.stats div{background:#fff;padding:16px 18px;border-radius:10px}.stats b{display:block;font-size:34px;line-height:1.2}.stats .main{background:#d90a17;color:#fff}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.bar input{flex:1 1 220px;margin:0}
+.item{background:#fff;border-radius:10px;padding:16px 18px;margin-bottom:10px}.item h3{margin:0;font-size:18px}.item p{margin:4px 0;overflow-wrap:anywhere}.item .goal{white-space:pre-wrap}.item .meta{color:#555;font-size:14px}.item .bar{margin:12px 0 0}.done{opacity:.65}
+.tag{background:#ff9a00;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:600;margin-left:8px;white-space:nowrap}.done .tag{background:#ddd}
+.warn{background:#fff3d6;border-left:4px solid #ff9a00;padding:12px 16px;margin:0 0 18px}
+@media(max-width:700px){.stats{grid-template-columns:1fr 1fr}}
+</style></head><body>
+<header><a href="/"><img src="/logo.png" alt="Next Level"></a><span id="who"></span><button class="ghost" id="out" hidden>Keluar</button></header>
+<form id="login" hidden><h1>Masuk admin</h1><label>Username<input id="u" autocomplete="username" autocapitalize="none" required></label><label>Password<input id="p" type="password" autocomplete="current-password" required></label><button>Masuk</button><p class="err" id="lerr" role="alert"></p></form>
+<main id="app" hidden><h1>Brief yang masuk</h1><p class="warn" id="vol" hidden>Volume belum dipasang di Deplooy. Data bisa hilang saat situs di-deploy ulang. Pasang di Settings → Volume dengan mount path /data.</p>
+<div class="stats"><div class="main"><b id="s0"></b>Total brief</div><div><b id="s1"></b>Hari ini</div><div><b id="s2"></b>7 hari terakhir</div><div><b id="s3"></b>Belum dihubungi</div></div>
+<h2>Daftar brief</h2><div class="bar"><input id="q" type="search" placeholder="Cari nama, perusahaan, atau program" aria-label="Cari brief"><button class="ghost" id="csv">Unduh CSV</button></div><div id="list"></div>
+<h2>Artikel otomatis</h2><p>Diperbarui tiga kali sehari, sekitar pukul 07.00, 12.00, dan 18.00 WIB.</p><p id="run"></p><button id="now">Perbarui sekarang</button><div id="arts" style="margin-top:16px"></div></main>
+<script src="/admin.js"></script></body></html>
